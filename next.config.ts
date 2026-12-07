@@ -7,8 +7,14 @@ const withPWA = withPWAInit({
   aggressiveFrontEndNavCaching: true,
   reloadOnOnline: true,
   disable: process.env.NODE_ENV === "development",
+  extendDefaultRuntimeCaching: true,
   workboxOptions: {
     disableDevLogs: true,
+    runtimeCaching: [{
+      urlPattern: ({ sameOrigin, url }) => sameOrigin && url.pathname === "/api/leads",
+      handler: "NetworkOnly",
+      method: "GET",
+    }],
   },
   fallbacks: {
     document: "/offline",

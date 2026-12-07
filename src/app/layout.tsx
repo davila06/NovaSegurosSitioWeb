@@ -1,15 +1,11 @@
 import type { Metadata } from "next";
 import { Cormorant_Garamond, DM_Sans } from "next/font/google";
 import "./globals.css";
-import CustomCursor from "@/components/CustomCursor";
-import SplashScreen from "@/components/SplashScreen";
-import CursorSpotlight from "@/components/CursorSpotlight";
 import SectionDeepLink from "@/components/SectionDeepLink";
 import GoogleAnalytics from "@/components/GoogleAnalytics";
 import MetaPixel from "@/components/MetaPixel";
 import MicrosoftClarity from "@/components/MicrosoftClarity";
 import UTMCapture from "@/components/UTMCapture";
-import PWAInstallPrompt from "@/components/PWAInstallPrompt";
 import { ThemeProvider } from "@/lib/theme";
 
 const cormorant = Cormorant_Garamond({
@@ -100,7 +96,7 @@ const faqJsonLd = {
     { "@type": "Question", name: "¿Qué seguros ofrecen?",
       acceptedAnswer: { "@type": "Answer", text: "Seguros de Auto, Vida, Salud, Hogar, Viaje y Mascotas para personas, y para empresas: PYMES, Flotillas, Riesgos Laborales y más." } },
     { "@type": "Question", name: "¿Cuánto tarda una cotización?",
-      acceptedAnswer: { "@type": "Answer", text: "En menos de 15 minutos te brindamos una cotización personalizada." } },
+      acceptedAnswer: { "@type": "Answer", text: "El tiempo depende del seguro y de la información necesaria; un asesor te explicará los siguientes pasos." } },
     { "@type": "Question", name: "¿Están regulados por la SUGESE?",
       acceptedAnswer: { "@type": "Answer", text: "Sí. NovaSeguros opera bajo supervisión de la SUGESE (Superintendencia General de Seguros de Costa Rica)." } },
   ],
@@ -163,11 +159,7 @@ export default function RootLayout({
         <MicrosoftClarity />
         <UTMCapture />
         <ThemeProvider>
-          <SplashScreen />
-          <CustomCursor />
-          <CursorSpotlight />
           <SectionDeepLink />
-          <PWAInstallPrompt />
           {children}
         </ThemeProvider>
       </body>

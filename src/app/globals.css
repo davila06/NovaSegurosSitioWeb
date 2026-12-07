@@ -106,9 +106,6 @@ body {
 }
 
 /* ── Custom cursor (desktop only) ── */
-@media (pointer: fine) {
-  * { cursor: none !important; }
-}
 .cursor-dot {
   position: fixed;
   top: 0; left: 0;

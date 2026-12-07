@@ -6,8 +6,11 @@ import { motion, AnimatePresence } from "framer-motion";
 import { getPriceEstimate } from "@/lib/priceRanges";
 import { trackEvent, trackLead } from "@/lib/analytics";
 import { getUTM } from "@/lib/utm";
+import { waLink } from "@/lib/wa";
+import { getPendingLead, sendLead, type PendingLead } from "@/lib/lead-client";
+import type { LeadDraft } from "@/lib/lead-types";
 import {
-  Send, ShieldCheck, ArrowRight, ArrowLeft, Clock,
+  Send, ShieldCheck, ArrowRight, ArrowLeft,
   Car, Heart, Activity, Home, Plane, PawPrint, Building2, HelpCircle, Check,
 } from "lucide-react";
 
@@ -38,7 +41,7 @@ const slideVariants = (dir: number) => ({
 
 // ─── Floating label input ─────────────────────────────────────────────────────
 function FloatInput({
-  id, type = "text", value, onChange, onBlur, label, error, valid, autoComplete, inputMode,
+  id, type = "text", value, onChange, onBlur, label, error, valid, autoComplete, inputMode, maxLength,
 }: {
   id: string; type?: string; value: string;
   onChange: (v: string) => void;
@@ -48,6 +51,7 @@ function FloatInput({
   valid?: boolean;
   autoComplete?: string;
   inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"];
+  maxLength?: number;
 }) {
   return (
     <div className="relative">
@@ -58,6 +62,7 @@ function FloatInput({
         onBlur={onBlur}
         autoComplete={autoComplete}
         inputMode={inputMode}
+        maxLength={maxLength}
         className={`peer w-full bg-navy/60 border text-cream text-sm px-4 pt-5 pb-2 pr-9 rounded-sm outline-none transition-all duration-300 ${
           error
             ? "border-red-500/60 focus:border-red-400"
@@ -106,48 +111,65 @@ export default function QuoteForm() {
   const [dir,       setDir]       = useState(1);          // slide direction
   const [submitted, setSubmitted] = useState(false);
   const [loading,   setLoading]   = useState(false);
+  const [submitError, setSubmitError] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [pending, setPending] = useState<PendingLead | null>(null);
+  const [storageError, setStorageError] = useState(false);
   const [hp,        setHp]        = useState(""); // honeypot — must stay empty
   const [quoteStarted, setQuoteStarted] = useState(false);
-
-  // ── 15-min advisor countdown (starts on success) ──
-  const [countdown,   setCountdown]   = useState(15 * 60);
-  const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  useEffect(() => {
-    if (!submitted) return;
-    setCountdown(15 * 60);
-    countdownRef.current = setInterval(() => {
-      setCountdown(c => {
-        if (c <= 1) { clearInterval(countdownRef.current!); return 0; }
-        return c - 1;
-      });
-    }, 1000);
-    return () => clearInterval(countdownRef.current!);
-  }, [submitted]);
+  const submitting = useRef(false);
 
   // ── localStorage autosave ──
-  const [form, setForm] = useState<{ name: string; phone: string; email: string; type: string; message: string }>(() => {
-    if (typeof window === "undefined") return { name: "", phone: "", email: "", type: "", message: "" };
-    try {
-      const saved = localStorage.getItem("nova_quote_draft");
-      return saved ? JSON.parse(saved) : { name: "", phone: "", email: "", type: "", message: "" };
-    } catch { return { name: "", phone: "", email: "", type: "", message: "" }; }
+  const [form, setForm] = useState<{
+    name: string; phone: string; email: string; type: string; message: string;
+    marketSegment: "b2b" | "b2c"; preferredContactMethod: "email" | "phone" | "whatsapp";
+    company: string; eliteBilling?: "monthly" | "annual";
+  }>({
+    name: "", phone: "", email: "", type: "", message: "",
+    marketSegment: "b2c", preferredContactMethod: "whatsapp", company: "",
   });
+  const [draftReady, setDraftReady] = useState(false);
+  const eliteBilling = form.eliteBilling;
 
   useEffect(() => {
     try {
+      const saved = localStorage.getItem("nova_quote_draft");
+      // Restoring browser-only storage after hydration prevents server/client mismatches.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (saved) setForm(previous => ({ ...previous, ...JSON.parse(saved) }));
+    } catch {
+      console.error("[quote] Could not restore draft");
+    }
+    try {
+      const savedPending = getPendingLead("nova_quote_pending");
+      if (savedPending) {
+        setPending(savedPending);
+        setStep(2);
+      }
+    } catch {
+      console.error("[quote] Could not restore pending submission");
+      setStorageError(true);
+    }
+    setDraftReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!draftReady || submitted) return;
+    try {
       localStorage.setItem("nova_quote_draft", JSON.stringify({ ...form, savedAt: Date.now() }));
-    } catch {}
-  }, [form]);
+    } catch {
+      console.error("[quote] Could not save draft");
+    }
+  }, [form, draftReady, submitted]);
 
   // ── Field touched + inline validation ──
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const touch = (field: string) => setTouched(t => ({ ...t, [field]: true }));
 
   const validate = {
-    name:  (v: string) => v.trim().length < 2 ? (lang === "es" ? "Nombre muy corto" : "Name too short") : null,
-    phone: (v: string) => /^[\d\s+\-()]{7,}$/.test(v) ? null : (lang === "es" ? "Teléfono inválido" : "Invalid phone"),
-    email: (v: string) => v && !/^[^@]+@[^@]+\.[^@]+$/.test(v) ? (lang === "es" ? "Email inválido" : "Invalid email") : null,
+    name:  (v: string) => v.trim().length < 2 || v.trim().length > 160 ? (lang === "es" ? "Nombre inválido" : "Invalid name") : null,
+    phone: (v: string) => (form.preferredContactMethod === "email" && !v.trim()) || (/^[\d\s+\-()]{7,64}$/.test(v) && (v.match(/\d/g)?.length ?? 0) >= 7 && (v.match(/\d/g)?.length ?? 0) <= 32) ? null : (lang === "es" ? "Teléfono inválido" : "Invalid phone"),
+    email: (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) && v.trim().length <= 320 ? null : (lang === "es" ? "Correo requerido o inválido" : "Email required or invalid"),
   };
 
   const err = {
@@ -159,6 +181,7 @@ export default function QuoteForm() {
   // Listen for quiz-select event from Hero to prefill insurance type
   useEffect(() => {
     const handler = (e: Event) => {
+      if (pending || storageError) { setStep(2); return; }
       const { type } = (e as CustomEvent<{ type: string }>).detail;
       setForm(f => ({ ...f, type }));
       // Jump past the type-selection step
@@ -167,9 +190,28 @@ export default function QuoteForm() {
     };
     window.addEventListener("nova:quiz-select", handler);
     return () => window.removeEventListener("nova:quiz-select", handler);
-  }, []);
+  }, [pending, storageError]);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      if (pending || storageError) { setStep(2); return; }
+      const { billing } = (e as CustomEvent<{ billing: "monthly" | "annual" }>).detail;
+      setForm(f => ({ ...f, type: lang === "es" ? "Otro" : "Other", eliteBilling: billing }));
+      setSubmitted(false);
+      setSubmitError(false);
+      setDir(1);
+      setStep(1);
+    };
+    window.addEventListener("nova:elite-interest", handler);
+    return () => window.removeEventListener("nova:elite-interest", handler);
+  }, [lang, pending, storageError]);
 
   const goNext = () => {
+    if (step === 1) {
+      setTouched({ name: true, phone: true, email: true });
+      if (validate.name(form.name) || validate.phone(form.phone) || validate.email(form.email) ||
+          (form.marketSegment === "b2b" && !form.company.trim())) return;
+    }
     setDir(1);
     setStep(s => {
       const next = s + 1;
@@ -181,21 +223,35 @@ export default function QuoteForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (step !== 2 || submitting.current || storageError || (!pending && !consent)) return;
+    submitting.current = true;
     setLoading(true);
+    setSubmitError(false);
     try {
-      await fetch("/api/leads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source: "form", lang, _hp: hp, ...form, ...getUTM() }),
-      });
+      const utm = getUTM();
+      const draft: LeadDraft = pending?.lead ?? {
+        name: form.name.trim(), email: form.email.trim(),
+        marketSegment: form.marketSegment, preferredContactMethod: form.preferredContactMethod,
+        ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
+        ...(form.marketSegment === "b2b" ? { company: form.company.trim() } : {}),
+        source: "novaseguros-form", country: "CR",
+        ...(utm.utm_medium?.trim() ? { channel: utm.utm_medium.trim().slice(0, 100) } : {}),
+        ...(utm.utm_campaign?.trim() ? { campaign: utm.utm_campaign.trim().slice(0, 120) } : {}),
+        ...(eliteBilling ? { serviceInterest: "Membresía Elite", plan: eliteBilling } : form.type ? { serviceInterest: form.type } : {}),
+        ...(form.message.trim() ? { message: form.message.trim() } : {}),
+      };
+      await sendLead("nova_quote_pending", draft, hp);
+      try { localStorage.removeItem("nova_quote_draft"); } catch { console.error("[quote] Could not clear draft"); }
+      trackEvent("quote_submitted", { insurance_type: form.type });
+      trackLead({ type: form.type, source: "form" });
+      setSubmitted(true);
     } catch {
-      // show success regardless to avoid blocking UX
+      try { setPending(getPendingLead("nova_quote_pending")); } catch { console.error("[quote] Could not restore pending submission"); setStorageError(true); }
+      setSubmitError(true);
+    } finally {
+      submitting.current = false;
+      setLoading(false);
     }
-    try { localStorage.removeItem("nova_quote_draft"); } catch {}
-    trackEvent("quote_submitted", { insurance_type: form.type });
-    trackLead({ type: form.type, source: "form" });
-    setLoading(false);
-    setSubmitted(true);
   };
 
   const steps = STEPS[lang as "es" | "en"] ?? STEPS.es;
@@ -238,34 +294,12 @@ export default function QuoteForm() {
           <div className="bg-gradient-to-br from-slate/60 to-navy-deep border border-gold/20 rounded-sm p-8 lg:p-10 overflow-hidden">
 
             {submitted ? (
-              /* ── Success + Confetti ── */
+              /* ── Success ── */
               <div role="status" aria-live="polite" aria-atomic="true">
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
                 className="relative flex flex-col items-center justify-center py-10 text-center overflow-hidden"
               >
-                {/* Confetti particles */}
-                {Array.from({ length: 24 }).map((_, i) => {
-                  const angle  = (i / 24) * 360;
-                  const dist   = 60 + (i % 5) * 22;
-                  const colors = ["#C8A96E","#E0C98A","#F0EDE8","#A07840","#C8A96E"];
-                  const color  = colors[i % colors.length];
-                  return (
-                    <motion.div
-                      key={i}
-                      className="absolute rounded-full pointer-events-none"
-                      style={{ width: 6 + (i % 3) * 2, height: 6 + (i % 3) * 2, background: color, top: "50%", left: "50%" }}
-                      initial={{ x: 0, y: 0, opacity: 1, scale: 1 }}
-                      animate={{
-                        x: Math.cos((angle * Math.PI) / 180) * dist,
-                        y: Math.sin((angle * Math.PI) / 180) * dist,
-                        opacity: 0,
-                        scale: 0.5,
-                      }}
-                      transition={{ duration: 0.8 + (i % 4) * 0.15, ease: "easeOut", delay: i * 0.02 }}
-                    />
-                  );
-                })}
                 <div className="w-16 h-16 rounded-full bg-gold/15 border border-gold/30 flex items-center justify-center mb-6 relative z-10">
                   <ShieldCheck size={28} className="text-gold" />
                 </div>
@@ -274,28 +308,10 @@ export default function QuoteForm() {
                 </h3>
                 <p className="text-silver text-sm leading-relaxed max-w-xs relative z-10 mb-6">
                   {lang === "es"
-                    ? "Un asesor te contactará pronto con las mejores opciones para ti."
-                    : "An advisor will contact you soon with the best options for you."}
+                    ? "Recibimos tu solicitud para su gestión por un asesor."
+                    : "We received your request for an advisor to handle."}
                 </p>
 
-                {/* Countdown timer */}
-                <div className="relative z-10 flex flex-col items-center gap-2">
-                  <div className="flex items-center gap-2 bg-gold/10 border border-gold/25 rounded-full px-5 py-2.5">
-                    <Clock size={13} className="text-gold shrink-0" />
-                    <span className="text-gold/80 text-xs">
-                      {lang === "es" ? "Tu asesor llega en" : "Advisor arrives in"}
-                    </span>
-                    <span className="font-mono text-gold font-bold text-sm tabular-nums">
-                      {countdown > 0
-                        ? `${String(Math.floor(countdown / 60)).padStart(2, "0")}:${String(countdown % 60).padStart(2, "0")}`
-                        : lang === "es" ? "En camino…" : "On the way…"
-                      }
-                    </span>
-                  </div>
-                  <p className="text-silver/40 text-[10px]">
-                    {lang === "es" ? "Revisa también tu WhatsApp o email" : "Check your WhatsApp or email too"}
-                  </p>
-                </div>
               </motion.div>
               </div>
             ) : (
@@ -333,6 +349,14 @@ export default function QuoteForm() {
                 </div>
 
                 <form onSubmit={handleSubmit} noValidate>
+                  {eliteBilling && (
+                    <div className="mb-5 flex items-center justify-between gap-3 rounded-sm border border-gold/30 bg-gold/5 p-3 text-sm text-cream">
+                      <span>{lang === "es" ? `Consulta sobre Elite · ${eliteBilling === "annual" ? "plan anual" : "plan mensual"}` : `Elite inquiry · ${eliteBilling === "annual" ? "annual plan" : "monthly plan"}`}</span>
+                      <button type="button" disabled={!!pending || loading} onClick={() => setForm(f => ({ ...f, eliteBilling: undefined }))} className="text-gold underline disabled:opacity-40">
+                        {lang === "es" ? "Quitar" : "Remove"}
+                      </button>
+                    </div>
+                  )}
                   {/* ARIA live region — announces current step to screen readers */}
                   <div aria-live="polite" aria-atomic="true" className="sr-only">
                     {steps[step]}
@@ -396,13 +420,31 @@ export default function QuoteForm() {
                         <FloatInput id="f-name"  label={fields.name}  value={form.name}  onChange={v => {
                           if (!quoteStarted && v.trim()) { setQuoteStarted(true); trackEvent("quote_started"); }
                           setForm(f => ({ ...f, name: v }));
-                        }}  onBlur={() => touch("name")}  error={err.name}  valid={touched.name  && !err.name  && form.name.trim().length >= 2} autoComplete="name" />
+                        }}  onBlur={() => touch("name")}  error={err.name}  valid={touched.name  && !err.name  && form.name.trim().length >= 2} autoComplete="name" maxLength={160} />
+                        <div>
+                          <label htmlFor="f-segment" className="block text-silver text-xs mb-2">{lang === "es" ? "La consulta es para" : "This inquiry is for"}</label>
+                          <select id="f-segment" value={form.marketSegment} onChange={e => setForm(f => ({ ...f, marketSegment: e.target.value as "b2b" | "b2c" }))} className="w-full bg-navy border border-gold/20 text-cream text-sm p-3 rounded-sm">
+                            <option value="b2c">{lang === "es" ? "Una persona o familia" : "An individual or family"}</option>
+                            <option value="b2b">{lang === "es" ? "Una empresa" : "A business"}</option>
+                          </select>
+                        </div>
+                        {form.marketSegment === "b2b" && (
+                          <FloatInput id="f-company" label={lang === "es" ? "Nombre de la empresa" : "Company name"} value={form.company} onChange={v => setForm(f => ({ ...f, company: v }))} autoComplete="organization" maxLength={200} />
+                        )}
+                        <div>
+                          <label htmlFor="f-contact-method" className="block text-silver text-xs mb-2">{lang === "es" ? "¿Cómo prefieres que te contactemos?" : "How would you prefer to be contacted?"}</label>
+                          <select id="f-contact-method" value={form.preferredContactMethod} onChange={e => setForm(f => ({ ...f, preferredContactMethod: e.target.value as "email" | "phone" | "whatsapp" }))} className="w-full bg-navy border border-gold/20 text-cream text-sm p-3 rounded-sm">
+                            <option value="whatsapp">WhatsApp</option>
+                            <option value="phone">{lang === "es" ? "Teléfono" : "Phone"}</option>
+                            <option value="email">{lang === "es" ? "Correo electrónico" : "Email"}</option>
+                          </select>
+                        </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <FloatInput id="f-phone" type="tel"   label={fields.phone} value={form.phone} onChange={v => setForm(f => ({ ...f, phone: v }))} onBlur={() => touch("phone")} error={err.phone} valid={touched.phone && !err.phone && form.phone.length >= 7} autoComplete="tel" inputMode="tel" />
+                          <FloatInput id="f-phone" type="tel" label={form.preferredContactMethod === "email" ? `${fields.phone} (${lang === "es" ? "opcional" : "optional"})` : fields.phone} value={form.phone} onChange={v => setForm(f => ({ ...f, phone: v }))} onBlur={() => touch("phone")} error={err.phone} valid={touched.phone && !err.phone && form.phone.length >= 7} autoComplete="tel" inputMode="tel" maxLength={64} />
                           {!touched.phone && !form.phone && (
                             <p className="text-[9px] text-silver/35 mt-0.5 pl-1">+506 XXXX-XXXX</p>
                           )}
-                          <FloatInput id="f-email" type="email" label={fields.email} value={form.email} onChange={v => setForm(f => ({ ...f, email: v }))} onBlur={() => touch("email")} error={err.email} valid={touched.email && !err.email && form.email.includes("@")} autoComplete="email" />
+                          <FloatInput id="f-email" type="email" label={fields.email} value={form.email} onChange={v => setForm(f => ({ ...f, email: v }))} onBlur={() => touch("email")} error={err.email} valid={touched.email && !err.email && form.email.includes("@")} autoComplete="email" maxLength={320} />
                         </div>
                       </motion.div>
                     )}
@@ -413,7 +455,7 @@ export default function QuoteForm() {
                         <div className="relative">
                           <textarea
                             id="f-message" rows={4} placeholder=" " maxLength={500}
-                            value={form.message} onChange={e => setForm(f => ({ ...f, message: e.target.value }))}
+                            value={form.message} disabled={!!pending || loading} onChange={e => setForm(f => ({ ...f, message: e.target.value }))}
                             className="peer w-full bg-navy/60 border border-gold/20 focus:border-gold/60
                                        text-cream text-sm px-4 pt-5 pb-2 rounded-sm outline-none transition-colors resize-none"
                           />
@@ -433,16 +475,69 @@ export default function QuoteForm() {
                             {500 - form.message.length}
                           </span>
                         </div>
+                        {!pending && (
+                          <label className="flex items-start gap-3 mt-5 text-sm text-silver">
+                            <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} className="mt-1 accent-gold" />
+                            <span>{lang === "es" ? "Acepto el tratamiento de mis datos para atender esta solicitud, según la " : "I consent to my data being processed for this request under the "}
+                              <a href="/privacidad" target="_blank" rel="noopener noreferrer" className="text-gold underline">{lang === "es" ? "política de privacidad" : "privacy policy"}</a>.
+                            </span>
+                          </label>
+                        )}
                       </motion.div>
                     )}
                   </AnimatePresence>
 
                   {/* Navigation buttons */}
+                  {storageError && (
+                    <div role="alert" className="mb-5 rounded-sm border border-red-400/40 bg-red-950/20 p-4 text-sm text-cream">
+                      <p>{lang === "es" ? "No podemos leer la solicitud guardada. Para evitar duplicados, contáctanos por WhatsApp o borra la solicitud guardada antes de iniciar otra." : "We cannot read the saved request. To avoid duplicates, contact us on WhatsApp or clear the saved request before starting another."}</p>
+                      <a href={waLink(lang, "hero")} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-gold underline">{lang === "es" ? "Hablar por WhatsApp" : "Talk on WhatsApp"}</a>
+                      <br />
+                      <button type="button" onClick={() => {
+                        const message = lang === "es" ? "La solicitud anterior podría haberse recibido. Iniciar otra puede duplicarla. ¿Deseas continuar?" : "The previous request may have been received. Starting another could duplicate it. Continue?";
+                        if (!window.confirm(message)) return;
+                        try {
+                          localStorage.removeItem("nova_quote_pending");
+                          setStorageError(false);
+                          setPending(null);
+                          setConsent(false);
+                          setStep(1);
+                        } catch { setSubmitError(true); }
+                      }} className="mt-3 text-gold underline">{lang === "es" ? "Borrar solicitud guardada" : "Clear saved request"}</button>
+                    </div>
+                  )}
+                  {pending && !storageError && (
+                    <div role="status" className="mb-5 rounded-sm border border-gold/30 bg-gold/5 p-4 text-sm text-cream">
+                      <p>{lang === "es" ? "No pudimos confirmar el resultado. Reintenta la solicitud original; podría haberse recibido." : "We could not confirm the result. Retry the original request; it may already have been received."}</p>
+                      <p className="mt-2">{pending.lead.name} · {pending.lead.email}</p>
+                      <button type="button" disabled={loading} onClick={() => {
+                        const message = lang === "es" ? "La solicitud anterior podría haberse recibido. Iniciar otra puede duplicarla. ¿Deseas continuar?" : "The previous request may have been received. Starting another could duplicate it. Continue?";
+                        if (!window.confirm(message)) return;
+                        try {
+                          localStorage.removeItem("nova_quote_pending");
+                          setPending(null);
+                          setConsent(false);
+                          setSubmitError(false);
+                          setStep(1);
+                        } catch {
+                          setSubmitError(true);
+                        }
+                      }} className="mt-3 text-gold underline disabled:opacity-40">{lang === "es" ? "Iniciar otra solicitud" : "Start another request"}</button>
+                    </div>
+                  )}
+                  {submitError && (
+                    <div role="alert" className="mb-5 rounded-sm border border-red-400/40 bg-red-950/20 p-4 text-sm text-cream">
+                      <p>{lang === "es" ? "No pudimos confirmar el resultado. Tus datos siguen aquí; inténtalo de nuevo o contáctanos por WhatsApp." : "We could not confirm the result. Your details are still here; try again or contact us on WhatsApp."}</p>
+                      <a href={waLink(lang, "hero")} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-gold underline">
+                        {lang === "es" ? "Hablar por WhatsApp" : "Talk on WhatsApp"}
+                      </a>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between gap-3 mt-2">
                     {step > 0 ? (
                       <button
-                        type="button" onClick={goPrev}
-                        className="flex items-center gap-2 text-silver/60 hover:text-cream text-sm transition-colors"
+                        type="button" onClick={goPrev} disabled={!!pending || loading}
+                        className="flex items-center gap-2 text-silver/60 hover:text-cream text-sm transition-colors disabled:opacity-40"
                       >
                         <ArrowLeft size={14} /> {lang === "es" ? "Atrás" : "Back"}
                       </button>
@@ -452,9 +547,10 @@ export default function QuoteForm() {
 
                     {step < 2 ? (
                       <button
+                        key="continue"
                         type="button"
-                        onClick={goNext}
-                        disabled={step === 0 ? !form.type : step === 1 ? !form.name.trim() || !form.phone.trim() : false}
+                        onClick={e => { e.preventDefault(); goNext(); }}
+                        disabled={step === 0 ? !form.type : step === 1 ? !form.name.trim() || !form.email.trim() || (form.preferredContactMethod !== "email" && !form.phone.trim()) || (form.marketSegment === "b2b" && !form.company.trim()) : false}
                         className="flex items-center gap-2 bg-gold hover:bg-gold-light text-navy-deep text-sm font-bold
                                    px-6 py-3 rounded-sm transition-all duration-300
                                    hover:shadow-[0_0_20px_rgba(201,168,76,0.35)]
@@ -464,7 +560,8 @@ export default function QuoteForm() {
                       </button>
                     ) : (
                       <button
-                        type="submit" disabled={loading}
+                        key="submit"
+                        type="submit" disabled={loading || !draftReady || storageError || (!pending && !consent)}
                         className="flex items-center gap-2 bg-gold hover:bg-gold-light text-navy-deep text-sm font-bold
                                    px-6 py-3 rounded-sm transition-all duration-300
                                    hover:shadow-[0_0_25px_rgba(201,168,76,0.4)]
@@ -473,12 +570,15 @@ export default function QuoteForm() {
                         {loading
                           ? <svg className="animate-spin w-4 h-4" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" /></svg>
                           : <Send size={14} />}
-                        {loading ? (lang === "es" ? "Enviando…" : "Sending…") : fields.submit}
+                        {loading ? (lang === "es" ? "Enviando…" : "Sending…") : pending ? (lang === "es" ? "Reintentar solicitud original" : "Retry original request") : fields.submit}
                       </button>
                     )}
                   </div>
 
-                  <p className="text-silver/50 text-xs text-center mt-5">{fields.privacy}</p>
+                  <p className="text-silver text-xs text-center mt-5">
+                    {fields.privacy}{" "}
+                    <a href="/privacidad" className="text-gold underline">{lang === "es" ? "Política de privacidad" : "Privacy policy"}</a>
+                  </p>
                 </form>
               </>
             )}

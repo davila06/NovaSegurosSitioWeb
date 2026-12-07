@@ -194,7 +194,7 @@ export default async function InsuranceLandingPage({
                        text-navy-deep text-sm font-bold px-10 py-4 rounded-sm
                        transition-all duration-300 hover:shadow-[0_0_30px_rgba(201,168,76,0.4)]"
           >
-            Cotización gratis en 15 minutos →
+            Solicitar asesoría gratuita →
           </Link>
           <p className="text-silver/50 text-xs mt-4">Sin compromisos · 100% digital</p>
         </div>

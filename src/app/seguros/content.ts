@@ -15,7 +15,7 @@ export const INSURANCE_PAGES: InsurancePage[] = [
   {
     slug: "auto",
     title: "Seguro de Auto en Costa Rica — NovaSeguros",
-    description: "Seguro de auto con cobertura amplia, asistencia en ruta 24/7 y cotización en 15 minutos. El mejor precio para tu vehículo en Costa Rica.",
+    description: "Seguro de auto con cobertura amplia y asistencia en ruta. Consulta opciones para tu vehículo en Costa Rica.",
     headline: "Seguro de Auto Premium",
     sub: "Protección total para tu vehículo con cobertura amplia, asistencia 24/7 y el respaldo de las mejores aseguradoras de Costa Rica.",
     coverages: ["Colisión y choque", "Robo total y parcial", "Daños por fenómenos naturales", "Responsabilidad civil", "Asistencia en ruta 24/7", "Gastos médicos para ocupantes"],
@@ -35,7 +35,7 @@ export const INSURANCE_PAGES: InsurancePage[] = [
   {
     slug: "salud",
     title: "Seguro de Salud en Costa Rica — NovaSeguros",
-    description: "Seguro médico premium con hospitalización, cirugías, especialistas y emergencias internacionales. Cotiza en 15 minutos.",
+    description: "Seguro médico premium con hospitalización, cirugías, especialistas y emergencias internacionales. Solicita asesoría.",
     headline: "Seguro de Salud Premium",
     sub: "Cobertura médica sin límites para ti y tu familia: hospitalización, cirugías, especialistas y emergencias internacionales incluidas.",
     coverages: ["Hospitalización sin sublímites", "Cirugías y anestesia", "Medicamentos recetados", "Consultas con especialistas", "Maternidad y atención neonatal", "Emergencias médicas internacionales"],

@@ -12,7 +12,7 @@ const translations = {
       howItWorks: "Cómo funciona",
       membership: "Membresía Elite",
       faq: "Preguntas",
-      contact: "Cotizar",
+      contact: "Solicitar asesoría",
       lang: "EN",
       openChat: "Abrir chat",
       closeChat: "Cerrar chat",
@@ -21,10 +21,10 @@ const translations = {
     },
     hero: {
       eyebrow: "Seguros Premium · Costa Rica",
-      headline: "Protegemos lo que\nmás valoras.",
-      sub: "Asesoría experta, atención VIP y cobertura premium para personas, familias y empresas en Costa Rica.",
-      cta1: "Cotiza ahora — gratis",
-      cta2: "WhatsApp directo",
+      headline: "Tu protección,\natendida personalmente.",
+      sub: "Un asesor te ayuda a comparar opciones y te acompaña cuando más lo necesitas.",
+      cta1: "Solicitar asesoría",
+      cta2: "Hablar por WhatsApp",
       badge: "Más de 500 familias protegidas",
     },
     services: {
@@ -76,9 +76,9 @@ const translations = {
       eyebrow: "Así de fácil",
       headline: "Protegerte toma\nsolo 3 pasos",
       steps: [
-        { num: "01", title: "Cuéntanos qué necesitas", desc: "Completa nuestro diagnóstico gratuito en menos de 2 minutos." },
-        { num: "02", title: "Recibe tu propuesta", desc: "Un asesor te contacta con opciones a tu medida en 15 minutos." },
-        { num: "03", title: "Firma y queda protegido", desc: "Contratación 100% digital. Sin papeleo, sin complicaciones." },
+        { num: "01", title: "Cuéntanos qué necesitas", desc: "Comparte tus necesidades mediante el formulario o WhatsApp." },
+        { num: "02", title: "Compara tus opciones", desc: "Un asesor te ayuda a entender las coberturas y alternativas disponibles." },
+        { num: "03", title: "Cuenta con acompañamiento", desc: "Te orientamos durante la contratación y cuando necesites gestionar un reclamo." },
       ],
       stats: [
         { value: "15 min", label: "Cotización lista" },
@@ -156,7 +156,7 @@ const translations = {
         },
         {
           q: "¿La membresía Elite tiene un costo adicional?",
-          a: "La membresía Elite tiene un costo mensual muy accesible que incluye todos los beneficios VIP. En la mayoría de los casos, el ahorro en tus pólizas lo compensa con creces.",
+          a: "Sí. Puedes consultar los precios en la sección Elite y pedir a un asesor los detalles de pago, beneficios, exclusiones y cancelación.",
         },
       ],
       moreQuestions: "¿Tienes más preguntas?",
@@ -165,7 +165,7 @@ const translations = {
     quote: {
       eyebrow: "Diagnóstico gratuito",
       headline: "¿Listo para estar\nbien protegido?",
-      sub: "Completa este formulario y un asesor te contacta en 15 minutos.",
+      sub: "Comparte tus necesidades y un asesor te contactará para conversar sobre tus opciones.",
       fields: {
         name: "Tu nombre completo",
         phone: "Teléfono / WhatsApp",
@@ -174,13 +174,13 @@ const translations = {
         typeOptions: ["Auto", "Vida", "Salud", "Hogar", "Viaje", "Mascotas", "Mi empresa", "Otro"],
         message: "Cuéntanos más (opcional)",
         submit: "Quiero mi diagnóstico gratis",
-        privacy: "Tus datos son 100% privados. Nunca los compartimos.",
+        privacy: "Usamos tus datos para atender tu solicitud.",
       },
       features: [
         "Sin compromisos, 100% gratuito",
-        "Respuesta en menos de 15 minutos",
-        "Asesor personal asignado",
-        "Proceso 100% digital",
+        "Opciones según tus necesidades",
+        "Acompañamiento personal",
+        "Orientación en coberturas y reclamos",
       ],
     },
     footer: {
@@ -202,7 +202,7 @@ const translations = {
       howItWorks: "How it works",
       membership: "Elite Membership",
       faq: "FAQ",
-      contact: "Get a Quote",
+      contact: "Request advice",
       lang: "ES",
       openChat: "Open chat",
       closeChat: "Close chat",
@@ -211,10 +211,10 @@ const translations = {
     },
     hero: {
       eyebrow: "Premium Insurance · Costa Rica",
-      headline: "We protect what\nyou value most.",
-      sub: "Expert advisory, VIP service and premium coverage for individuals, families and businesses in Costa Rica.",
-      cta1: "Get a free quote",
-      cta2: "WhatsApp us now",
+      headline: "Your protection,\npersonally attended.",
+      sub: "An advisor helps you compare options and supports you when you need it most.",
+      cta1: "Request advice",
+      cta2: "Talk on WhatsApp",
       badge: "500+ families protected",
     },
     services: {
@@ -266,9 +266,9 @@ const translations = {
       eyebrow: "That simple",
       headline: "Getting protected takes\nonly 3 steps",
       steps: [
-        { num: "01", title: "Tell us what you need", desc: "Complete our free diagnostic in less than 2 minutes." },
-        { num: "02", title: "Receive your proposal", desc: "An advisor contacts you with tailored options in 15 minutes." },
-        { num: "03", title: "Sign and stay protected", desc: "100% digital process. No paperwork, no hassle." },
+        { num: "01", title: "Tell us what you need", desc: "Share your needs through the form or WhatsApp." },
+        { num: "02", title: "Compare your options", desc: "An advisor helps you understand available coverage and alternatives." },
+        { num: "03", title: "Count on support", desc: "We guide you through purchasing and help when you need to make a claim." },
       ],
       stats: [
         { value: "15 min", label: "Quote ready"    },
@@ -346,7 +346,7 @@ const translations = {
         },
         {
           q: "Does the Elite membership have an additional cost?",
-          a: "The Elite membership has a very accessible monthly fee that includes all VIP benefits. In most cases, the savings on your policies more than compensate for it.",
+          a: "Yes. See the Elite section for prices and ask an advisor about payment, benefits, exclusions and cancellation.",
         },
       ],
       moreQuestions: "Still have questions?",
@@ -355,7 +355,7 @@ const translations = {
     quote: {
       eyebrow: "Free diagnostic",
       headline: "Ready to be\nproperly protected?",
-      sub: "Fill out this form and an advisor will contact you within 15 minutes.",
+      sub: "Share your needs and an advisor will contact you to discuss your options.",
       fields: {
         name: "Your full name",
         phone: "Phone / WhatsApp",
@@ -364,13 +364,13 @@ const translations = {
         typeOptions: ["Auto", "Life", "Health", "Home", "Travel", "Pets", "My business", "Other"],
         message: "Tell us more (optional)",
         submit: "Get my free diagnostic",
-        privacy: "Your data is 100% private. We never share it.",
+        privacy: "We use your details to respond to your request.",
       },
       features: [
         "No commitment, 100% free",
-        "Response in under 15 minutes",
-        "Dedicated personal advisor",
-        "100% digital process",
+        "Options tailored to your needs",
+        "Personal guidance",
+        "Guidance on coverage and claims",
       ],
     },
     footer: {

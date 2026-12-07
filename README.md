@@ -1,6 +1,12 @@
 # NovaSeguros — Sitio Web Corporativo
 
-Landing page de alta conversión para **NovaSeguros**, correduría de seguros premium en Costa Rica. Construida con Next.js 16, React 19 y Tailwind CSS 4. Integra el CRM **MindFlow AI Sales Engine** para captura y gestión automática de leads.
+Landing page de **NovaSeguros**, construida con Next.js 16, React 19 y Tailwind CSS 4. La integración preparada utiliza Cloudflare Workers, Azure Functions, Azure SQL y el intake actual de NovaFlow.
+
+> **Antes de publicar:** hay que aprovisionar y configurar los recursos, secretos, alertas y controles descritos abajo y verificar el recorrido real. Sin el backend configurado el sitio no confirma solicitudes.
+
+La política vigente es `2026-12-06`. Las versiones están archivadas en `/privacidad/2026-05` y `/privacidad/2026-12-06`; al actualizarla, conservar las versiones anteriores y asignar un identificador nuevo.
+
+Si el resultado de un envío es incierto, el reintento conserva el contenido original. Se puede iniciar otra solicitud tras advertir que podría duplicar la anterior.
 
 ---
 
@@ -13,7 +19,7 @@ Landing page de alta conversión para **NovaSeguros**, correduría de seguros pr
 5. [Comandos disponibles](#5-comandos-disponibles)
 6. [Componentes](#6-componentes)
 7. [Internacionalización (i18n)](#7-internacionalización-i18n)
-8. [Integración MindFlow CRM](#8-integración-mindflow-crm)
+8. [Integración NovaFlow](#8-integración-novaflow)
 9. [API Route — `/api/leads`](#9-api-route--apileads)
 10. [SEO y Metadatos](#10-seo-y-metadatos)
 11. [Animaciones (Reveal)](#11-animaciones-reveal)
@@ -25,7 +31,7 @@ Landing page de alta conversión para **NovaSeguros**, correduría de seguros pr
 
 | Categoría | Tecnología | Versión |
 |---|---|---|
-| Framework | Next.js (App Router) | 16.2.6 |
+| Framework | Next.js (App Router) | 16.5.0 |
 | UI | React | 19.2.4 |
 | Estilos | Tailwind CSS | 4 |
 | Animaciones | Framer Motion | 12 |
@@ -48,10 +54,10 @@ novaseguros/
 │   │   ├── opengraph-image.tsx     # OG image dinámica (1200×630 px)
 │   │   └── api/
 │   │       └── leads/
-│   │           └── route.ts        # API Route: captura leads → MindFlow + Webhook + Email
+│   │           └── route.ts        # API Route: reserva y envío a Azure Functions
 │   ├── components/
 │   │   ├── Navbar.tsx              # Navegación con scroll-spy y menú móvil
-│   │   ├── Hero.tsx                # Sección hero con quiz de tipo de seguro
+│   │   ├── Hero.tsx                # Propuesta de asesoría y contacto
 │   │   ├── Services.tsx            # Catálogo de seguros (personal + empresarial)
 │   │   ├── WhyUs.tsx               # Tabla comparativa + 6 pilares
 │   │   ├── HowItWorks.tsx          # 3 pasos + stats
@@ -65,8 +71,8 @@ novaseguros/
 │   │   └── LangHtmlSync.tsx        # Sincroniza <html lang> con el idioma activo
 │   └── lib/
 │       └── i18n.tsx                # Context + hook useLang, traducciones ES/EN
+├── azure-leads/                    # Azure Functions y esquema Azure SQL
 ├── public/                         # Logos, imágenes estáticas
-├── .env.local                      # Variables de entorno (NO versionar)
 ├── next.config.ts
 ├── tsconfig.json
 ├── tailwind.config (inline en globals.css)
@@ -79,7 +85,7 @@ novaseguros/
 
 ### Requisitos
 
-- Node.js **18+**
+- Node.js **22** recomendado
 - npm **9+**
 
 ### Instalación
@@ -89,10 +95,10 @@ novaseguros/
 cd novaseguros
 
 # Instalar dependencias
-npm install --legacy-peer-deps
+npm install
+npm install --prefix azure-leads
 
-# Crear archivo de entorno (ver sección 4)
-cp .env.example .env.local   # o crearlo manualmente
+# Crear .env.local solo si se cuenta con un backend de pruebas configurado
 
 # Levantar servidor de desarrollo
 npm run dev
@@ -104,43 +110,21 @@ Abre [http://localhost:3000](http://localhost:3000) en el navegador.
 
 ## 4. Variables de entorno
 
-Crea el archivo `.env.local` en la raíz de `novaseguros/`. **Nunca** lo subas al repositorio.
+Salvo `NEXT_PUBLIC_SITE_URL`, estas configuraciones son secretas y no deben incluirse en el navegador, repositorio ni chat:
 
-```env
-# ─── MindFlow CRM ─────────────────────────────────────────────────────────────
-# URL base del backend MindFlow (sin barra final)
-MINDFLOW_API_URL=http://localhost:5165
-
-# Slug o UUID del tenant asignado a NovaSeguros
-MINDFLOW_TENANT_ID=novaseguros
-
-# Token JWT para autenticación (opcional en desarrollo, obligatorio en producción)
-MINDFLOW_API_TOKEN=
-
-# ─── Webhook genérico (Make / Zapier / n8n / HubSpot) ────────────────────────
-# Si se define, cada lead se reenvía a esta URL como POST JSON
-LEAD_WEBHOOK_URL=
-
-# ─── Notificación por email (Resend) ─────────────────────────────────────────
-# API key de Resend para enviar emails de notificación al equipo
-RESEND_API_KEY=
-
-# Email donde llegan las notificaciones de nuevos leads
-LEAD_NOTIFY_EMAIL=ventas@novaseguros.cr
-```
-
-### Tabla de variables
-
-| Variable | Requerida | Descripción |
+| Componente | Variable | Descripción |
 |---|---|---|
-| `MINDFLOW_API_URL` | Sí (para CRM) | URL del backend MindFlow |
-| `MINDFLOW_TENANT_ID` | Sí (para CRM) | Identificador del tenant en MindFlow |
-| `MINDFLOW_API_TOKEN` | No (dev) / Sí (prod) | Token JWT Bearer |
-| `LEAD_WEBHOOK_URL` | No | Webhook externo (Make, Zapier, etc.) |
-| `RESEND_API_KEY` | No | Activa notificaciones por email |
-| `LEAD_NOTIFY_EMAIL` | No | Destino de las notificaciones |
+| Worker | `NEXT_PUBLIC_SITE_URL` | Origen HTTPS público exacto del sitio. |
+| Worker | `LEAD_RESERVATION_SECRET` | Clave aleatoria de al menos 32 caracteres para firmar las reservas. |
+| Worker | `LEAD_RESERVATION_PREVIOUS_SECRET` | Clave anterior opcional durante una rotación, para aceptar reintentos pendientes. |
+| Worker y Function | `LEAD_INGEST_SECRET` | Mismo secreto aleatorio de al menos 32 caracteres para autenticar la recepción. |
+| Worker | `LEAD_INGEST_URL` | URL HTTPS real de la Function terminada en `/api/intake`. |
+| Function | `AZURE_SQL_SERVER`, `AZURE_SQL_DATABASE`, `AZURE_SQL_USER`, `AZURE_SQL_PASSWORD` | Conexión a Azure SQL; TLS y validación del certificado están habilitados. |
+| Function | `NOVAFLOW_INTAKE_URL` | URL HTTPS real terminada en `/api/leads/intake`. |
+| Function | `NOVAFLOW_API_KEY` | Credencial de intake del tenant correspondiente. |
+| Function | `AzureWebJobsStorage`, `FUNCTIONS_WORKER_RUNTIME` | Configuración requerida por Azure Functions para el runtime Node y el timer. |
 
-> Si `MINDFLOW_API_URL` o `MINDFLOW_TENANT_ID` no están definidas, la integración con MindFlow se omite silenciosamente — el lead igual se intenta entregar por webhook y/o email.
+Usa secretos de Cloudflare y almacenamiento seguro de Azure, con acceso mínimo y rotación. La integración anterior y sus variables `MINDFLOW_*`, `LEAD_WEBHOOK_URL`, Resend y Twilio ya no reciben estos leads.
 
 ---
 
@@ -148,11 +132,17 @@ LEAD_NOTIFY_EMAIL=ventas@novaseguros.cr
 
 ```bash
 npm run dev      # Servidor de desarrollo con hot reload (http://localhost:3000)
-npm run build    # Build de producción optimizado
+npm run build    # Build de producción con webpack y PWA
+npm run cf:build # Construye el Worker de Cloudflare
+npm run cf:preview # Vista local tras cf:build
+npm run cf:deploy # Despliega un Worker previamente construido
 npm run start    # Sirve el build de producción (requiere build previo)
 npm run lint     # Análisis de ESLint
 npx tsc --noEmit # Verificación de tipos sin emitir archivos
+node --test tests\leads.test.mjs # Pruebas de entrega de leads
 ```
+
+Para probar el esquema y los leases con SQL Server Express local en Windows, ejecuta `$env:NOVASEGUROS_LOCAL_SQL_TEST='1'; node --test tests\sql-integration.test.mjs`. La prueba usa una tabla temporal y una transacción revertida; `-C` solo confía en el certificado de esa instancia local, no modifica la configuración TLS de producción. Esta prueba no sustituye la validación en Azure SQL.
 
 ---
 
@@ -163,12 +153,11 @@ Barra de navegación fija con:
 - **Scroll-spy** via `IntersectionObserver`: resalta el enlace de la sección visible en la franja central del viewport.
 - Menú hamburguesa para móvil con `aria-expanded`.
 - Botón de cambio de idioma (ES ↔ EN).
-- Botón de apertura del ChatBot.
+- Acceso a la solicitud de asesoría.
 
 ### `Hero`
 Sección principal con:
-- Quiz interactivo de 3 opciones (Personal / Familiar / Empresa) que emite el evento `nova:quiz-select` para prellenar el `QuoteForm`.
-- CTA doble: "Cotiza ahora" (ancla a `#quote`) y "WhatsApp directo".
+- Propuesta de asesoría personalizada y acceso al formulario o WhatsApp.
 
 ### `Services`
 Grid de tarjetas de seguros con panel de cobertura expandible. Separado en dos tabs: **Personal** y **Empresarial**.
@@ -177,10 +166,10 @@ Grid de tarjetas de seguros con panel de cobertura expandible. Separado en dos t
 Tabla comparativa (NovaSeguros vs. competencia) + 6 tarjetas de pilares de valor.
 
 ### `HowItWorks`
-Timeline de 3 pasos + fila de 4 stats (15 min, 500+ clientes, 98% satisfacción, 24/7).
+Tres pasos: compartir necesidades, comparar opciones y recibir acompañamiento.
 
 ### `Membership`
-Sección de membresía Elite con listado de beneficios y CTA.
+Sección de membresía Elite con precios y beneficios. Su CTA abre el formulario con el interés y el plan seleccionado; las condiciones de pago, exclusiones y cancelación deben confirmarse con el asesor.
 
 ### `Testimonials`
 Carrusel de reseñas de clientes con calificación de estrellas.
@@ -189,10 +178,10 @@ Carrusel de reseñas de clientes con calificación de estrellas.
 Acordeón de preguntas frecuentes. Contiene CTA de WhatsApp al final.
 
 ### `QuoteForm`
-Formulario de cotización con 5 campos: nombre, teléfono, email, tipo de seguro y mensaje. Al enviar:
-1. Llama a `POST /api/leads` con `source: "form"`.
-2. Muestra estado de éxito sin bloquear la UX si falla la red.
-3. Escucha el evento `nova:quiz-select` del Hero para prellenar el tipo de seguro.
+Formulario de asesoría con nombre, correo, segmento, contacto preferido, datos condicionales, consentimiento y mensaje. Al enviar:
+1. Obtiene una reserva firmada y llama a `POST /api/leads`.
+2. Solo muestra éxito si Azure confirma la persistencia; ante un error conserva los datos originales y ofrece reintento o WhatsApp.
+3. La consulta de Elite conserva el plan elegido y lo identifica en el lead.
 
 ### `ChatBot`
 Asistente conversacional **Nova** con flujo guiado:
@@ -203,12 +192,14 @@ Bienvenida
   └── Cotizar
         ├── Tipo de seguro
         ├── Nombre
-        ├── Teléfono
-        ├── Email (opcional)
+        ├── Correo
+        ├── Segmento y empresa cuando corresponda
+        ├── Medio de contacto y teléfono cuando corresponda
+        ├── Aceptación de la política
         └── Confirmación + calificación con estrellas
 ```
 
-Al completar el flujo llama a `POST /api/leads` con `source: "chatbot"`.
+Al completar el flujo llama a `POST /api/leads`. Si falla, conserva los datos originales y permite reintentar o contactar por WhatsApp.
 
 ### `Reveal`
 Componente HOC que aplica una animación **fade + slide** al entrar al viewport. Se dispara una sola vez.
@@ -276,94 +267,24 @@ en: {
 
 ---
 
-## 8. Integración MindFlow CRM
+## 8. Integración NovaFlow
 
-Cada lead capturado (formulario o chatbot) se envía al CRM MindFlow en paralelo con otras notificaciones.
+Formulario o chatbot → Worker → Function autenticada → Azure SQL → timer de Function → NovaFlow.
+La Function responde `202` solo tras guardar el cuerpo en SQL; eso confirma recepción durable, no lectura por un asesor ni entrega inmediata al CRM.
 
-### Flujo completo
+El servidor genera un UUID y la fecha UTC al confirmar el consentimiento. El navegador guarda la solicitud firmada antes del primer envío y reutiliza exactamente el identificador, consentimiento y cuerpo al reintentar. Las reservas vencen a los 730 días, antes de la purga de la cola, para no reenviar automáticamente un identificador cuyo registro idempotente ya pudiera haberse eliminado. Azure SQL impide insertar el mismo UUID con otro cuerpo. El timer reclama cada registro mediante un lease y envía el cuerpo guardado con `X-Api-Key` e `Idempotency-Key` igual a `externalSubmissionId`.
 
-```
-QuoteForm  ──┐
-             ├── POST /api/leads (Next.js Route Handler)
-ChatBot    ──┘
-                │
-                ├── pushToMindFlow()
-                │     ├── POST /api/leads/intake    →  crea el lead
-                │     │     source: "novaseguros-form" | "novaseguros-chatbot"
-                │     │     Idempotency-Key: UUID único (evita duplicados)
-                │     │
-                │     └── POST /api/contacts        →  crea el contacto
-                │           firstName, lastName, phone, email
-                │
-                ├── Webhook genérico (LEAD_WEBHOOK_URL)
-                │     payload completo + timestamp + source_app
-                │
-                └── Email via Resend (RESEND_API_KEY)
-                      to: LEAD_NOTIFY_EMAIL
-                      HTML escapado (XSS-safe)
-```
+Solo `201` de NovaFlow marca el registro como entregado. Los errores temporales y `429` se reintentan con espera exponencial respetando `Retry-After`; tras 12 intentos o una espera solicitada superior a siete días pasan a revisión. `400`, `409` y otras respuestas no temporales pasan directamente a revisión, sin reintento automático. El vencimiento del lease permite recuperar trabajo interrumpido; no garantiza ejecución exactamente una vez, por lo que la idempotencia de NovaFlow es imprescindible.
 
-### APIs de MindFlow consumidas
-
-| Método | Endpoint | Cabeceras clave | Propósito |
-|---|---|---|---|
-| `POST` | `/api/leads/intake` | `X-Tenant-Id`, `Idempotency-Key` | Registrar el lead con score automático |
-| `POST` | `/api/contacts` | `X-Tenant-Id` | Crear el contacto vinculado al lead |
-
-Ambas peticiones:
-- Se hacen en **paralelo** (`Promise.allSettled`).
-- Tienen un timeout de **10 segundos** (`AbortSignal.timeout`).
-- Los errores se loguean en consola pero **no bloquean** la respuesta al usuario.
-- Un `409 Conflict` en `/api/contacts` se ignora (el contacto ya existe, no es un error).
-
-### Dato `source` en MindFlow
-
-| Origen | Valor enviado a MindFlow |
-|---|---|
-| Formulario de cotización | `novaseguros-form` |
-| Chatbot Nova | `novaseguros-chatbot` |
-
-Esto permite filtrar y segmentar leads por canal dentro del CRM.
+Se envían los campos estrictos del contrato; `source` identifica `novaseguros-form` o `novaseguros-chatbot` y la selección Elite se representa en `serviceInterest` y `plan`. No se crea un contacto mediante el contrato antiguo.
 
 ---
 
 ## 9. API Route — `/api/leads`
 
-**Archivo:** `src/app/api/leads/route.ts`
+`GET /api/leads` genera una reserva firmada no cacheable. `POST /api/leads` valida el cuerpo y la firma y envía a la Function; responde `202` únicamente cuando Azure confirma la persistencia, `409` ante un conflicto idempotente y `503` si no puede confirmar la recepción. Los datos no se registran en logs.
 
-### Request
-
-```http
-POST /api/leads
-Content-Type: application/json
-```
-
-```typescript
-{
-  source:   "form" | "chatbot",  // requerido
-  name:     string,              // requerido
-  phone:    string,              // requerido
-  email?:   string,
-  type?:    string,              // tipo de seguro (Auto, Vida, etc.)
-  message?: string,
-  lang?:    "es" | "en"
-}
-```
-
-### Validación
-
-- `name` y `phone` son obligatorios. Si faltan → `422 Unprocessable Entity`.
-- JSON malformado → `400 Bad Request`.
-
-### Response
-
-```json
-{ "ok": true }
-```
-
-### Seguridad — XSS en emails
-
-Todos los campos de usuario pasan por `escapeHtml()` antes de interpolarse en el HTML del correo de notificación. Los 5 caracteres especiales HTML se escapan: `&`, `<`, `>`, `"`, `'`.
+La limitación en memoria del Worker es orientativa y no es global entre instancias: configura además reglas de rate limiting en Cloudflare y protege el acceso a la Function. No publiques los endpoints sin esos controles.
 
 ---
 
@@ -412,43 +333,29 @@ Secciones con animaciones activas:
 
 ## 12. Despliegue
 
-### Vercel (recomendado)
+### Aprovisionamiento y despliegue
 
-1. Conecta el repositorio en [vercel.com](https://vercel.com).
-2. Configura las variables de entorno en **Settings → Environment Variables**.
-3. El build y despliegue son automáticos en cada push a `main`.
+1. Crear Azure SQL, habilitar y comprobar cifrado en reposo, TLS, firewall, copias y retención compatibles con la política. Aplicar una sola vez `azure-leads/schema.sql` y otorgar a la identidad de la aplicación únicamente `SELECT`, `INSERT`, `UPDATE` y `DELETE` sobre `dbo.LeadOutbox`.
+2. Desplegar `azure-leads` como Function App Node.js v4, configurar las variables anteriores y `AzureWebJobsStorage` para que el timer se ejecute. Proteger el endpoint y los secretos con controles de red y acceso adecuados. No registrar cuerpos ni credenciales en telemetría.
+3. Configurar en Cloudflare los secretos y el origen público exacto, disponible también durante el build. Ajustar el nombre del Worker y la autorreferencia en `wrangler.jsonc`; ejecutar `npm run cf:build`, verificar el Worker y luego `npm run cf:deploy`. Configurar rate limiting en el perímetro. No usar la integración antigua.
+4. Crear alertas de Azure Monitor con un grupo de acción operativo para los eventos `LEAD_PERSISTENCE_FAILED`, `LEAD_DELIVERY_CONFIGURATION_INVALID`, `LEAD_QUEUE_PROCESSING_FAILED`, `LEAD_RETENTION_FAILED`, `LEAD_REVIEW_REQUIRED`, `LEAD_LEASE_LOST` y `LEAD_EXPIRED_UNDELIVERED`. Alertar también si falta `LEAD_QUEUE_HEARTBEAT` durante el intervalo operativo definido. Estos eventos no crean alertas por sí solos.
+5. Antes de abrir tráfico, probar formulario, chatbot, Elite, consentimiento, caída de SQL y NovaFlow, reintento tras pérdida de respuesta, duplicados, alertas y recuperación. Verificar el `201` en NovaFlow sin copiar datos personales a tickets o logs.
 
-### Docker / Servidor propio
+La cola elimina hasta 100 registros por minuto cuyo último cambio supera 24 meses, excluyendo leases activos. Los registros no entregados expirados generan un evento de alerta. Supervisa el funcionamiento del timer y la antigüedad de los registros para detectar retrasos de limpieza; el plazo depende de que el servicio esté operativo y no exista acumulación. Revisa y aplica también las solicitudes de eliminación, copias y retención en todos los demás sistemas; esta limpieza no cubre automáticamente el CRM ni los respaldos.
 
-```bash
-npm run build
-npm run start
-# Sirve en el puerto 3000 por defecto
-```
-
-### Variables de entorno en producción
-
-Asegúrate de definir en el servidor (o en el panel de Vercel):
-
-```
-MINDFLOW_API_URL=https://api.novamind.ai
-MINDFLOW_TENANT_ID=novaseguros
-MINDFLOW_API_TOKEN=<token-jwt-produccion>
-RESEND_API_KEY=<resend-key>
-LEAD_NOTIFY_EMAIL=ventas@novaseguros.cr
-```
-
-> **Seguridad:** Ninguna variable de entorno sin el prefijo `NEXT_PUBLIC_` se expone al navegador. Las credenciales de MindFlow y Resend solo son accesibles en el servidor.
+Para un `409` o un registro en `review`, un operador debe investigar y reconciliar el resultado con NovaFlow antes de cualquier reenvío. No cambiar estados ni reenviar a ciegas. Durante la rotación de la clave de reservas, conservar temporalmente la anterior en `LEAD_RESERVATION_PREVIOUS_SECRET` para permitir reintentos pendientes.
 
 ---
 
 ## Checklist de verificación
 
-- [ ] `.env.local` creado con `MINDFLOW_API_URL` y `MINDFLOW_TENANT_ID`
+- [ ] SQL, Function, Worker, secretos y controles de acceso configurados
 - [ ] `npx tsc --noEmit` sin errores
 - [ ] `npm run build` exitoso
-- [ ] Lead de prueba recibido en MindFlow (verificar en el CRM)
+- [ ] Lead de prueba recibido en NovaFlow (verificar en el CRM)
 - [ ] OG image visible al compartir en redes (`/opengraph-image`)
 - [ ] Navbar scroll-spy funcional en todas las secciones
 - [ ] ChatBot completa el flujo y envía el lead
-- [ ] Formulario de cotización envía lead con tipo prellenado desde el Hero
+- [ ] Consulta Elite conserva el plan elegido y llega al canal configurado
+- [ ] Ante un fallo de entrega, formulario y chat ofrecen reintento o WhatsApp
+- [ ] Alertas y procedimiento de revisión comprobados

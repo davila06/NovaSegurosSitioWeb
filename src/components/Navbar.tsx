@@ -2,10 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { useLang } from "@/lib/i18n";
-import { Menu, X, Phone } from "lucide-react";
-import { waLink } from "@/lib/wa";
+import { Menu, X } from "lucide-react";
 import Image from "next/image";
-import AnnouncementBar from "@/components/AnnouncementBar";
 
 export default function Navbar() {
   const { t, toggle, lang } = useLang();
@@ -62,7 +60,6 @@ export default function Navbar() {
           : "bg-transparent"
       }`}
     >
-      <AnnouncementBar />
       {/* Scroll progress bar */}
       <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-transparent overflow-hidden">
         <div
@@ -123,20 +120,10 @@ export default function Navbar() {
             <span>{lang === "es" ? "🇺🇸" : "🇨🇷"}</span>
             <span>{lang === "es" ? "EN" : "ES"}</span>
           </button>
-          <button
-            onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }))}
-            title="Ctrl+K — navegación rápida"
-            className="hidden lg:flex items-center gap-1 text-silver/35 hover:text-silver text-[10px] border border-silver/10 hover:border-silver/25 px-2 py-1 rounded transition-all duration-200"
-          >
-            <kbd className="font-mono">⌃K</kbd>
-          </button>
           <a
-            href={waLink(lang, "float")}
-            target="_blank"
-            rel="noopener noreferrer"
+            href="#quote"
             className="flex items-center gap-2 bg-gold hover:bg-gold-light text-navy-deep text-sm font-semibold px-5 py-2.5 rounded-sm transition-all duration-300 hover:shadow-[0_0_20px_rgba(201,168,76,0.4)]"
           >
-            <Phone size={14} />
             {t.nav.contact}
           </a>
         </div>
@@ -173,9 +160,7 @@ export default function Navbar() {
               <span>{lang === "es" ? "EN" : "ES"}</span>
             </button>
             <a
-              href={waLink(lang, "float")}
-              target="_blank"
-              rel="noopener noreferrer"
+              href="#quote"
               onClick={() => setOpen(false)}
               className="flex-1 text-center bg-gold text-navy-deep font-semibold py-2.5 rounded-sm text-sm"
             >

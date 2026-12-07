@@ -2,6 +2,7 @@
 
 # dependencies
 /node_modules
+azure-leads/node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -15,6 +16,13 @@
 
 # next.js
 /.next/
+/.open-next/
+/.wrangler/
+/.dev.vars*
+/public/sw.js
+/public/workbox-*.js
+/public/swe-worker-*.js
+/public/fallback-*.js
 /out/
 
 # production
@@ -32,6 +40,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+azure-leads/local.settings.json
 
 # vercel
 .vercel

@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useSyncExternalStore } from "react";
 import Image from "next/image";
 import { X, Send, Loader2, ArrowLeft, Star } from "lucide-react";
 import { useLang } from "@/lib/i18n";
 import { waLink } from "@/lib/wa";
 import { trackEvent } from "@/lib/analytics";
 import { motion, AnimatePresence } from "framer-motion";
+import { getPendingLead, sendLead } from "@/lib/lead-client";
+import type { LeadDraft } from "@/lib/lead-types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type Role = "bot" | "user";
@@ -18,6 +20,10 @@ type Step =
   | "quote_name"
   | "quote_phone"
   | "quote_email"
+  | "quote_segment"
+  | "quote_company"
+  | "quote_method"
+  | "quote_consent"
   | "quote_done";
 
 interface Option {
@@ -31,25 +37,26 @@ interface Message {
   input?: "text" | "email" | "tel";
   inputPlaceholder?: string;
   stars?: boolean;
+  privacyLink?: boolean;
 }
 
 // ─── Static data ──────────────────────────────────────────────────────────────
 const FAQ: Record<"es" | "en", { q: string; a: string }[]> = {
   es: [
     { q: "¿Qué seguros ofrecen?", a: "Seguros de **Auto, Vida, Salud, Hogar, Viaje y Mascotas** para personas, y para empresas: PYMES, Flotillas, Riesgos Laborales, RC, Ciberseguridad y Equipo Electrónico." },
-    { q: "¿Cuánto tarda una cotización?", a: "En **menos de 15 minutos** te brindamos una cotización personalizada. Solo necesitamos algunos datos básicos." },
-    { q: "¿En cuánto tiempo me contactan?", a: "Nuestros asesores te contactan en **menos de 2 horas hábiles** después de recibir tu solicitud." },
+    { q: "¿Cuánto tarda una cotización?", a: "El tiempo depende del seguro y de la información necesaria. Un asesor te explicará los siguientes pasos." },
+    { q: "¿En cuánto tiempo me contactan?", a: "Un asesor te contactará después de recibir tu solicitud. También puedes escribirnos por WhatsApp." },
     { q: "¿Están regulados por la SUGESE?", a: "Sí. NovaSeguros opera bajo supervisión de la **SUGESE** (Superintendencia General de Seguros de Costa Rica), garantizando la seguridad de tu póliza." },
     { q: "¿Puedo asegurar a toda mi familia?", a: "¡Claro! Tenemos planes familiares que cubren a todos los miembros del hogar con **una sola póliza** y beneficios preferenciales." },
-    { q: "¿Qué diferencia a NovaSeguros?", a: "Asesoría personalizada, respuesta en 15 min, **500+ clientes**, calificación **4.9/5** y servicio **24/7**. No somos solo una póliza — somos tu aliado." },
+    { q: "¿Qué diferencia a NovaSeguros?", a: "Te acompañamos para comparar opciones, entender tu cobertura y gestionar tus consultas." },
   ],
   en: [
     { q: "What insurance do you offer?", a: "We offer **Auto, Life, Health, Home, Travel and Pet** insurance for individuals, and for businesses: SME, Fleet, Workers' Comp, Liability, Cybersecurity and Electronic Equipment." },
-    { q: "How long does a quote take?", a: "We provide a personalized quote in **under 15 minutes**. We just need a few basic details." },
-    { q: "How soon will someone contact me?", a: "Our advisors reach out within **2 business hours** of receiving your request." },
+    { q: "How long does a quote take?", a: "Timing depends on the insurance and information needed. An advisor will explain the next steps." },
+    { q: "How soon will someone contact me?", a: "An advisor will contact you after receiving your request. You can also reach us on WhatsApp." },
     { q: "Are you regulated by SUGESE?", a: "Yes. NovaSeguros operates under **SUGESE** supervision (Costa Rica's General Insurance Superintendency), guaranteeing your policy's security." },
     { q: "Can I insure my whole family?", a: "Absolutely! We offer family plans covering all household members under **one policy** with preferential benefits." },
-    { q: "What makes NovaSeguros different?", a: "Personalized advice, 15-min response, **500+ clients**, **4.9/5** rating and **24/7** service. We're not just a policy — we're your partner." },
+    { q: "What makes NovaSeguros different?", a: "We help you compare options, understand your coverage and manage your inquiries." },
   ],
 };
 
@@ -79,14 +86,27 @@ function useT(lang: "es" | "en") {
     quoteNamePH: es ? "Ana García"                   : "Jane Smith",
     quotePhone: es ? "¿Y tu número de teléfono?"     : "What's your phone number?",
     quotePhonePH: es ? "8888-8888"                   : "555-1234",
-    quoteEmail: es ? "Tu correo electrónico (opcional, pero lo recomendamos)" : "Your email (optional but recommended)",
+    quoteEmail: es ? "¿Cuál es tu correo electrónico?" : "What is your email address?",
     quoteEmailPH: es ? "ana@ejemplo.com"             : "jane@example.com",
-    skipEmail:  es ? "Omitir"                        : "Skip",
+    quoteSegment: es ? "¿La consulta es personal o para una empresa?" : "Is this inquiry for an individual or a business?",
+    personal: es ? "Persona o familia" : "Individual or family",
+    business: es ? "Empresa" : "Business",
+    quoteCompany: es ? "¿Cuál es el nombre de la empresa?" : "What is the company name?",
+    quoteMethod: es ? "¿Cómo prefieres que te contactemos?" : "How would you prefer to be contacted?",
+    methodEmail: es ? "Correo electrónico" : "Email",
+    methodPhone: es ? "Teléfono" : "Phone",
+    quoteConsent: es ? "¿Aceptas el tratamiento de tus datos para atender esta solicitud según nuestra política de privacidad?" : "Do you consent to your data being processed for this request under our privacy policy?",
+    acceptConsent: es ? "Acepto y envío mi solicitud" : "I agree and submit my request",
+    privacy: es ? "Leer la política de privacidad" : "Read the privacy policy",
     sending:    es ? "Enviando tu solicitud…"        : "Sending your request…",
-    doneTitle:  es ? "✅ ¡Solicitud enviada!"        : "✅ Request sent!",
+    doneTitle:  es ? "✅ ¡Solicitud recibida!"       : "✅ Request received!",
     doneBody:   es
-      ? "Un asesor de NovaSeguros te contactará en **menos de 2 horas hábiles**. ¡Que tengas un excelente día! 🎉"
-      : "A NovaSeguros advisor will contact you within **2 business hours**. Have a great day! 🎉",
+      ? "Recibimos tu solicitud para su gestión por un asesor."
+      : "We received your request for an advisor to handle.",
+    failed: es ? "No pudimos confirmar el resultado. Reintenta la solicitud original; podría haberse recibido." : "We could not confirm the result. Retry the original request; it may already have been received.",
+    retry: es ? "Volver a intentar" : "Try again",
+    newLead: es ? "Iniciar otra solicitud" : "Start another request",
+    duplicateWarning: es ? "La solicitud anterior podría haberse recibido. Iniciar otra puede duplicarla. ¿Deseas continuar?" : "The previous request may have been received. Starting another could duplicate it. Continue?",
     openChat:   es ? "Abrir chat"                    : "Open chat",
     closeChat:  es ? "Cerrar chat"                   : "Close chat",
     restart:    es ? "Hacer otra consulta"           : "New inquiry",
@@ -127,6 +147,15 @@ function formatTime(): string {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+function subscribeClock(callback: () => void) {
+  const id = setInterval(callback, 60_000);
+  return () => clearInterval(id);
+}
+
+function serverTime(): string {
+  return "";
+}
+
 const INS_ICONS: Record<string, string> = {
   Auto: "🚗", Vida: "❤️", Life: "❤️", Salud: "🏥", Health: "🏥",
   Hogar: "🏠", Home: "🏠", Viaje: "✈️", Travel: "✈️",
@@ -147,24 +176,20 @@ export default function ChatBot() {
   const [input, setInput] = useState("");
   const [leadData, setLeadData] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [hasUnread, setHasUnread] = useState(true);
+  const [quoteVisible, setQuoteVisible] = useState(false);
   const [botTyping, setBotTyping] = useState(false);
-  const [currentTime, setCurrentTime] = useState("");
+  const currentTime = useSyncExternalStore(subscribeClock, formatTime, serverTime);
   const [starRating, setStarRating] = useState<number | null>(null);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const initialLang = useRef(lang);
+  const submittingRef = useRef(false);
 
   // ── Auto-scroll ──
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
-
-  // ── Init on open ──
-  useEffect(() => {
-    if (open && messages.length === 0) showWelcome();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
 
   // ── Escape key closes drawer ──
   useEffect(() => {
@@ -173,30 +198,51 @@ export default function ChatBot() {
     return () => document.removeEventListener("keydown", handler);
   }, []);
 
-  // ── Live clock (client-only to avoid hydration mismatch) ──
-  useEffect(() => {
-    setCurrentTime(formatTime());
-    const id = setInterval(() => setCurrentTime(formatTime()), 60_000);
-    return () => clearInterval(id);
-  }, []);
-
   // ── Session persistence — restore ──
   useEffect(() => {
     try {
       const raw = localStorage.getItem("nova_chat");
-      if (!raw) return;
-      const { messages: m, step: s, leadData: l, starRating: sr, ts } = JSON.parse(raw) as {
+      const saved = raw ? JSON.parse(raw) as {
         messages: Message[]; step: Step; leadData: Record<string, string>; starRating: number | null; ts: number;
-      };
-      if (Date.now() - ts < 24 * 60 * 60_000) {
-        setMessages(m);
-        setStep(s);
-        setLeadData(l ?? {});
-        setStarRating(sr ?? null);
-        setHasUnread(false);
+      } : null;
+      const pending = getPendingLead("nova_chat_pending");
+      const recent = saved && Date.now() - saved.ts < 24 * 60 * 60_000;
+      if (saved && !recent) localStorage.removeItem("nova_chat");
+      if (recent) {
+        // Restore browser-only state after hydration.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setMessages(saved.messages);
+        setStep(saved.step);
+        setLeadData(saved.leadData ?? {});
+        setStarRating(saved.starRating ?? null);
       }
-    } catch { /* ignore */ }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+      if (pending) {
+        const es = initialLang.current === "es";
+        const previous = recent ? saved.messages.map(message => ({ ...message, options: undefined, input: undefined })) : [];
+        setMessages([...previous, {
+          role: "bot",
+          text: `${es ? "No pudimos confirmar el resultado. Reintenta la solicitud original; podría haberse recibido." : "We could not confirm the result. Retry the original request; it may already have been received."}\n${pending.lead.name} · ${pending.lead.email}`,
+          options: [
+            { label: es ? "Reintentar solicitud original" : "Retry original request", value: "retry_lead" },
+            { label: es ? "Iniciar otra solicitud" : "Start another request", value: "new_lead" },
+            { label: es ? "Abrir WhatsApp" : "Open WhatsApp", value: "whatsapp" },
+          ],
+        }]);
+        setStep("quote_done");
+      } else if (recent && saved.step === "quote_done" && saved.messages.at(-1)?.text === (initialLang.current === "es" ? "Enviando tu solicitud…" : "Sending your request…")) {
+        const es = initialLang.current === "es";
+        setMessages([...saved.messages, {
+          role: "bot",
+          text: es ? "No pudimos confirmar el resultado. Una nueva solicitud podría duplicar la anterior." : "We could not confirm the result. A new request could duplicate the previous one.",
+          options: [
+            { label: es ? "Iniciar otra solicitud" : "Start another request", value: "new_lead" },
+            { label: es ? "Abrir WhatsApp" : "Open WhatsApp", value: "whatsapp" },
+          ],
+        }]);
+      }
+    } catch {
+      console.error("[chat] Could not restore the conversation or pending submission");
+    }
   }, []);
 
   // ── Session persistence — save ──
@@ -204,39 +250,16 @@ export default function ChatBot() {
     if (messages.length === 0) return;
     try {
       localStorage.setItem("nova_chat", JSON.stringify({ messages, step, leadData, starRating, ts: Date.now() }));
-    } catch { /* ignore */ }
+    } catch { console.error("[chat] Could not save conversation"); }
   }, [messages, step, leadData, starRating]);
 
-  // ── Proactive trigger — auto-open after 45 s of user inactivity ──
   useEffect(() => {
-    const PROACTIVE_KEY = "nova_chat_proactive";
-    if (open) return;
-    if (sessionStorage.getItem(PROACTIVE_KEY)) return;
-
-    let idleTimer: ReturnType<typeof setTimeout> | null = null;
-    const IDLE_MS = 45_000;
-
-    const resetTimer = () => {
-      if (idleTimer) clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => {
-        if (!open) {
-          setOpen(true);
-          setHasUnread(true);
-          sessionStorage.setItem(PROACTIVE_KEY, "1");
-        }
-      }, IDLE_MS);
-    };
-
-    const events = ["mousemove", "keydown", "touchstart", "scroll", "click"] as const;
-    events.forEach(ev => window.addEventListener(ev, resetTimer, { passive: true }));
-    resetTimer();
-
-    return () => {
-      if (idleTimer) clearTimeout(idleTimer);
-      events.forEach(ev => window.removeEventListener(ev, resetTimer));
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+    const quote = document.getElementById("quote");
+    if (!quote) return;
+    const observer = new IntersectionObserver(([entry]) => setQuoteVisible(entry.isIntersecting));
+    observer.observe(quote);
+    return () => observer.disconnect();
+  }, []);
 
   // ── Helpers ──
   const push = useCallback((msg: Omit<Message, "role">) => {
@@ -280,6 +303,8 @@ export default function ChatBot() {
     }, delay);
   };
 
+  const focusInput = () => setTimeout(() => inputRef.current?.focus(), 80);
+
   const goBack = useCallback(async () => {
     setInput("");
     clearLastOptions();
@@ -292,18 +317,17 @@ export default function ChatBot() {
           { label: t.backMenu, value: "back" },
         ],
       }, 400);
-    } else if (step === "quote_phone") {
-      setLeadData(prev => { const { name: _, ...rest } = prev; return rest; });
+    } else if (step === "quote_email") {
       setStep("quote_name");
       await botSay({ text: t.quoteName, input: "text", inputPlaceholder: t.quoteNamePH }, 400);
       focusInput();
-    } else if (step === "quote_email") {
-      setLeadData(prev => { const { phone: _, ...rest } = prev; return rest; });
-      setStep("quote_phone");
-      await botSay({ text: t.quotePhone, input: "tel", inputPlaceholder: t.quotePhonePH }, 400);
-      focusInput();
+    } else if (step === "quote_company") {
+      setStep("quote_segment");
+      await botSay({ text: t.quoteSegment, options: [{ label: t.personal, value: "segment_b2c" }, { label: t.business, value: "segment_b2b" }] }, 400);
+    } else if (step === "quote_phone") {
+      setStep("quote_method");
+      await botSay({ text: t.quoteMethod, options: [{ label: t.methodEmail, value: "method_email" }, { label: t.methodPhone, value: "method_phone" }, { label: "WhatsApp", value: "method_whatsapp" }] }, 400);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, t, insTypes, botSay]);
 
   const showFaqMenu = async (delay = 600) => {
@@ -317,51 +341,100 @@ export default function ChatBot() {
     }, delay);
   };
 
-  const focusInput = () => setTimeout(() => inputRef.current?.focus(), 80);
+  const askConsent = async () => {
+    setStep("quote_consent");
+    await botSay({ text: t.quoteConsent, privacyLink: true, options: [{ label: t.acceptConsent, value: "accept_consent" }, { label: t.backMenu, value: "back" }] });
+  };
 
   // ── Submit lead ──
   const submitLead = async (data: Record<string, string>) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setStep("quote_done");
+    setLeadData(data);
     clearLastOptions();
     setSubmitting(true);
     push({ text: t.sending });
 
     try {
-      await fetch("/api/leads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source: "chatbot", lang, ...data }),
+      const saved = getPendingLead("nova_chat_pending");
+      const draft: LeadDraft = saved?.lead ?? {
+        name: data.name,
+        email: data.email,
+        marketSegment: data.marketSegment === "b2b" ? "b2b" : "b2c",
+        preferredContactMethod: data.preferredContactMethod === "phone" ? "phone" : data.preferredContactMethod === "whatsapp" ? "whatsapp" : "email",
+        ...(data.company ? { company: data.company } : {}),
+        ...(data.phone ? { phone: data.phone } : {}),
+        source: "novaseguros-chatbot", country: "CR",
+        ...(data.type ? { serviceInterest: data.type } : {}),
+      };
+      await sendLead("nova_chat_pending", draft);
+      trackEvent("chat_lead_submitted", { lang });
+      setMessages(prev => {
+        const copy = [...prev];
+        copy[copy.length - 1] = { role: "bot", text: `${t.doneTitle}\n\n${t.doneBody}` };
+        return copy;
       });
+      push({ text: t.rateUs, stars: true });
+      push({ text: "", options: [{ label: t.restart, value: "restart" }] });
     } catch {
-      // silently continue — don't block UX
+      setMessages(prev => {
+        const copy = [...prev];
+        copy[copy.length - 1] = {
+          role: "bot", text: t.failed,
+          options: [{ label: t.retry, value: "retry_lead" }, { label: t.newLead, value: "new_lead" }, { label: t.whatsapp, value: "whatsapp" }],
+        };
+        return copy;
+      });
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
-    trackEvent("chat_lead_submitted", { lang });
-
-    setSubmitting(false);
-    setMessages(prev => {
-      const copy = [...prev];
-      copy[copy.length - 1] = { role: "bot", text: `${t.doneTitle}\n\n${t.doneBody}` };
-      return copy;
-    });
-    push({ text: t.rateUs, stars: true });
-    push({ text: "", options: [{ label: t.restart, value: "restart" }] });
   };
 
   // ── Option handler ──
   const handleOption = async (value: string, label: string) => {
-    if (botTyping) return;
+    if (botTyping || submittingRef.current) return;
+    if (value === "new_lead" && !window.confirm(t.duplicateWarning)) return;
     clearLastOptions();
     pushUser(label);
 
     // Universal handlers
     if (value === "back" || value === "restart") { await showWelcome(); return; }
     if (value === "back_faq") { await showFaqMenu(); return; }
+    if (value === "retry_lead") { await submitLead(leadData); return; }
+    if (value === "new_lead") {
+      try {
+        localStorage.removeItem("nova_chat_pending");
+        await showWelcome();
+      } catch {
+        await botSay({ text: t.failed, options: [{ label: t.retry, value: "retry_lead" }, { label: t.newLead, value: "new_lead" }] });
+      }
+      return;
+    }
     if (value === "whatsapp") {
       window.open(waLink(lang, "chatbot"), "_blank");
       await botSay({ text: t.whatsappSent, options: [{ label: t.backMenu, value: "back" }] });
       return;
     }
-    if (value === "skip_email") { submitLead({ ...leadData }); return; }
+    if (value === "accept_consent" && step === "quote_consent") { await submitLead(leadData); return; }
+    if (value === "quote") {
+      try {
+        const pending = getPendingLead("nova_chat_pending");
+        if (pending) {
+          setStep("quote_done");
+          await botSay({
+            text: `${t.failed}\n${pending.lead.name} · ${pending.lead.email}`,
+            options: [{ label: t.retry, value: "retry_lead" }, { label: t.newLead, value: "new_lead" }, { label: t.whatsapp, value: "whatsapp" }],
+          });
+          return;
+        }
+      } catch {
+        setStep("quote_done");
+        await botSay({ text: t.failed, options: [{ label: t.newLead, value: "new_lead" }, { label: t.whatsapp, value: "whatsapp" }] });
+        return;
+      }
+    }
 
     // Step-specific
     if (step === "welcome") {
@@ -407,6 +480,30 @@ export default function ChatBot() {
         await botSay({ text: t.quoteName, input: "text", inputPlaceholder: t.quoteNamePH });
         focusInput();
       }
+    } else if (step === "quote_segment") {
+      if (value === "segment_b2c" || value === "segment_b2b") {
+        const segment = value === "segment_b2b" ? "b2b" : "b2c";
+        setLeadData(prev => ({ ...prev, marketSegment: segment, company: "" }));
+        if (segment === "b2b") {
+          setStep("quote_company");
+          await botSay({ text: t.quoteCompany, input: "text", inputPlaceholder: t.quoteCompany });
+          focusInput();
+        } else {
+          setStep("quote_method");
+          await botSay({ text: t.quoteMethod, options: [{ label: t.methodEmail, value: "method_email" }, { label: t.methodPhone, value: "method_phone" }, { label: "WhatsApp", value: "method_whatsapp" }] });
+        }
+      }
+    } else if (step === "quote_method") {
+      if (value === "method_email" || value === "method_phone" || value === "method_whatsapp") {
+        const method = value.replace("method_", "");
+        setLeadData(prev => ({ ...prev, preferredContactMethod: method, phone: "" }));
+        if (method === "email") await askConsent();
+        else {
+          setStep("quote_phone");
+          await botSay({ text: t.quotePhone, input: "tel", inputPlaceholder: t.quotePhonePH });
+          focusInput();
+        }
+      }
     }
 
   };
@@ -420,29 +517,45 @@ export default function ChatBot() {
     pushUser(val);
 
     if (step === "quote_name") {
+      if (val.length < 2 || val.length > 160) {
+        await botSay({ text: lang === "es" ? "Ingresa un nombre válido." : "Please enter a valid name.", input: "text", inputPlaceholder: t.quoteNamePH });
+        return;
+      }
       setLeadData(prev => ({ ...prev, name: val }));
-      setStep("quote_phone");
-      await botSay({ text: t.quotePhone, input: "tel", inputPlaceholder: t.quotePhonePH });
-      focusInput();
-    } else if (step === "quote_phone") {
-      setLeadData(prev => ({ ...prev, phone: val }));
       setStep("quote_email");
-      await botSay({
-        text: t.quoteEmail,
-        input: "email",
-        inputPlaceholder: t.quoteEmailPH,
-        options: [{ label: t.skipEmail, value: "skip_email" }],
-      });
+      await botSay({ text: t.quoteEmail, input: "email", inputPlaceholder: t.quoteEmailPH });
       focusInput();
     } else if (step === "quote_email") {
-      submitLead({ ...leadData, email: val });
+      if (val.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+        await botSay({ text: lang === "es" ? "Ingresa un correo válido." : "Please enter a valid email address.", input: "email", inputPlaceholder: t.quoteEmailPH });
+        return;
+      }
+      setLeadData(prev => ({ ...prev, email: val }));
+      setStep("quote_segment");
+      await botSay({ text: t.quoteSegment, options: [{ label: t.personal, value: "segment_b2c" }, { label: t.business, value: "segment_b2b" }] });
+    } else if (step === "quote_company") {
+      if (val.length > 200) {
+        await botSay({ text: lang === "es" ? "El nombre de la empresa debe tener hasta 200 caracteres." : "The company name must be at most 200 characters.", input: "text", inputPlaceholder: t.quoteCompany });
+        return;
+      }
+      setLeadData(prev => ({ ...prev, company: val }));
+      setStep("quote_method");
+      await botSay({ text: t.quoteMethod, options: [{ label: t.methodEmail, value: "method_email" }, { label: t.methodPhone, value: "method_phone" }, { label: "WhatsApp", value: "method_whatsapp" }] });
+    } else if (step === "quote_phone") {
+      const digits = val.match(/\d/g)?.length ?? 0;
+      if (!/^[\d\s+\-()]{7,64}$/.test(val) || digits < 7 || digits > 32) {
+        await botSay({ text: lang === "es" ? "Ingresa un teléfono válido." : "Please enter a valid phone number.", input: "tel", inputPlaceholder: t.quotePhonePH });
+        return;
+      }
+      setLeadData(prev => ({ ...prev, phone: val }));
+      await askConsent();
     }
   };
 
   const lastMsg = messages[messages.length - 1];
   const showInput = lastMsg?.input != null && !botTyping;
-  const canGoBack = showInput && (step === "quote_name" || step === "quote_phone" || step === "quote_email");
-  const quoteStep = ({ quote_type: 1, quote_name: 2, quote_phone: 3, quote_email: 4, quote_done: 4 } as Record<string, number>)[step] ?? 0;
+  const canGoBack = showInput && (step === "quote_name" || step === "quote_phone" || step === "quote_email" || step === "quote_company");
+  const quoteStep = ({ quote_type: 1, quote_name: 2, quote_email: 3, quote_segment: 4, quote_company: 5, quote_method: 5, quote_phone: 6, quote_consent: 7, quote_done: 7 } as Record<string, number>)[step] ?? 0;
   const inQuote = quoteStep > 0;
 
   const handleStarClick = async (rating: number) => {
@@ -470,67 +583,33 @@ export default function ChatBot() {
       />
 
       {/* ── Floating trigger button + quick chips ── */}
-      <div className="fixed bottom-6 md:bottom-24 right-6 z-50 flex flex-col items-end gap-2">
-        {/* Quick-access chips (shown when closed and not dismissed) */}
-        {!open && hasUnread && (
-          <>
-            <div className="flex flex-col items-end gap-1.5 mb-0.5">
-              {([
-                { label: lang === "es" ? "💬 Tengo una pregunta" : "💬 I have a question", value: "faq" },
-                { label: lang === "es" ? "📋 Cotizar ahora"      : "📋 Get a quote",        value: "quote" },
-              ] as const).map(chip => (
-                <button
-                  key={chip.value}
-                  onClick={() => {
-                    setOpen(true);
-                    setHasUnread(false);
-                    // Let welcome load then trigger option
-                    setTimeout(() => {
-                      setOpen(true);
-                    }, 100);
-                  }}
-                  className="bg-navy-deep/95 border border-gold/25 text-cream text-[11px] font-medium
-                             px-3 py-1.5 rounded-full shadow-lg backdrop-blur-sm
-                             hover:border-gold/50 hover:bg-gold/10 transition-all duration-200
-                             animate-fade-up whitespace-nowrap"
-                >
-                  {chip.label}
-                </button>
-              ))}
-            </div>
-            <div className="relative bg-navy-deep border border-gold/30 text-cream text-xs px-3 py-2 rounded-xl shadow-lg max-w-[200px] text-right">
-              {t.bubble}
-              <span className="absolute -bottom-1.5 right-5 block w-3 h-3 bg-navy-deep border-r border-b border-gold/30 rotate-45" />
-            </div>
-          </>
-        )}
+      {!quoteVisible && !open && <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-2">
         <div className="relative">
-          {/* Pulse ring */}
-          {hasUnread && !open && (
-            <span className="absolute inset-0 rounded-full bg-gold opacity-40 animate-ping" />
-          )}
           <button
-            onClick={() => { setOpen(o => !o); if (!open) { setHasUnread(false); trackEvent("chat_opened"); } }}
+            onClick={() => {
+              setOpen(true);
+              trackEvent("chat_opened");
+              if (messages.length === 0 && !botTyping) void showWelcome();
+            }}
             className={`relative w-14 h-14 rounded-full shadow-xl flex items-center justify-center hover:scale-105 active:scale-95 transition-all duration-200 overflow-hidden ${open ? "bg-gold" : "bg-white border-2 border-gold/30"}`}
             aria-label={open ? t.closeChat : t.openChat}
           >
             {open
               ? <X size={22} className="text-navy-deep relative z-10" />
               : <Image src="/imagenOficial.png" alt="NovaSeguros" fill className="object-contain p-1.5" unoptimized />}
-            {hasUnread && !open && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full text-[9px] text-white flex items-center justify-center font-bold">1</span>
-            )}
           </button>
         </div>
-      </div>
+      </div>}
 
       {/* ── Drawer panel ── */}
       <div
         className="fixed inset-y-0 right-0 z-50 flex flex-col w-full sm:w-[420px] bg-navy-deep border-l border-gold/15 shadow-2xl transition-transform duration-300 ease-in-out"
         style={{ transform: open ? "translateX(0)" : "translateX(100%)" }}
         aria-hidden={!open}
+        inert={!open}
         role="dialog"
         aria-modal="true"
+        aria-label={lang === "es" ? "Asistente Nova" : "Nova assistant"}
       >
         {/* Header */}
         <div className="bg-gradient-to-b from-[#0D0D0D] to-navy-deep border-b border-gold/10 px-5 py-4 flex flex-col shrink-0">
@@ -561,12 +640,12 @@ export default function ChatBot() {
             <div className="mt-3">
               <div className="flex justify-between text-[10px] text-silver/60 mb-1">
                 <span>{lang === "es" ? "Cotización" : "Quote"}</span>
-                <span>{lang === "es" ? `Paso ${quoteStep} de 4` : `Step ${quoteStep} of 4`}</span>
+                <span>{lang === "es" ? `Paso ${quoteStep} de 7` : `Step ${quoteStep} of 7`}</span>
               </div>
               <div className="h-1 bg-navy-light/30 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-gold rounded-full transition-all duration-500"
-                  style={{ width: `${(quoteStep / 4) * 100}%` }}
+                  style={{ width: `${(quoteStep / 7) * 100}%` }}
                 />
               </div>
             </div>
@@ -605,6 +684,9 @@ export default function ChatBot() {
                     )}
                   />
                 )}
+                {msg.privacyLink && (
+                  <a href="/privacidad" target="_blank" rel="noopener noreferrer" className="text-sm text-gold underline">{t.privacy}</a>
+                )}
                 {/* Star rating widget */}
                 {msg.stars && (
                   <div className="flex gap-1.5 mt-0.5 ml-0.5">
@@ -632,7 +714,7 @@ export default function ChatBot() {
                           <button
                             key={opt.value}
                             onClick={() => handleOption(opt.value, opt.label)}
-                            disabled={botTyping}
+                            disabled={botTyping || submitting}
                             className="flex items-center gap-2 text-sm px-3 py-2.5 rounded-xl border border-gold/25 text-cream bg-navy-light/20 hover:bg-gold/15 hover:border-gold/50 transition-all disabled:opacity-40"
                           >
                             <span className="text-lg leading-none">{INS_ICONS[opt.label] ?? "🔹"}</span>
@@ -645,7 +727,7 @@ export default function ChatBot() {
                       <button
                         key={opt.value}
                         onClick={() => handleOption(opt.value, opt.label)}
-                        disabled={botTyping}
+                        disabled={botTyping || submitting}
                         className="text-left text-sm px-4 py-2.5 rounded-xl border border-gold/30 text-gold hover:bg-gold/10 transition-all disabled:opacity-40"
                       >
                         {opt.label}
